@@ -1,0 +1,49 @@
+# Deploys public/ to Firebase Hosting whenever main changes (the hourly CourtLens update commits public/cl-data.js).
+# Needs the repo secret FIREBASE_SERVICE_ACCOUNT_COURTLENS_6A062: a service account key (JSON) for
+# Firebase project courtlens-6a062, from Firebase console > Project settings > Service accounts.
+name: Deploy CourtLens to Firebase
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "public/**"
+      - "firebase.json"
+      - ".firebaserc"
+      - ".github/workflows/firebase-hosting.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: firebase-deploy
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write the Firebase service account key
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_COURTLENS_6A062 || secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          if ! jq -e .project_id "$RUNNER_TEMP/sa.json" >/dev/null 2>&1; then
+            echo "::error::No Firebase service account key found. Add it as the repo secret FIREBASE_SERVICE_ACCOUNT_COURTLENS_6A062."
+            exit 1
+          fi
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Deploy to Firebase Hosting
+        run: npx --yes firebase-tools@13 deploy --only hosting --project courtlens-6a062 --non-interactive --message "CourtLens ${GITHUB_SHA::7}"
+
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
